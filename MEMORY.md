@@ -288,3 +288,28 @@
   (close 1000) and READY is never reached → inbound black for ~10 h while outbound REST keeps
   working. Fix candidates: give that job a `timeoutSeconds`, or move it off 03:00.
 - **Escalate via the operator UI, not Discord**, while Discord inbound is dead.
+- **MiniMax Token Plan exhaustion is a fleet-wide outage, not a lane bug (2026-12-02):** all three
+  MiniMax models returned 429 "Token Plan usage limit reached: Upgrade your Token Plan or purchase
+  Credits for more usage. (2056)" for ~4 h (07:00, 14:05–15:43, 19:39–21:59). Because the default
+  fallback chain is *all one vendor* (minimax-portal/MiniMax-M3 → minimax/MiniMax-M3 →
+  minimax-portal/MiniMax-M2.7), exhaustion killed every lane at once (heartbeats, drills, digest
+  jobs). **Lesson: a fallback chain must cross vendors** — an OpenAI model in the chain is what
+  keeps cron lanes alive when MiniMax is capped.
+- **"This model was not found" / "model route does not accept the configured account" (12-02
+  14:38–15:43) was provider-side**, not our config: it hit lanes pinned to
+  minimax-portal/MiniMax-M3 *while* the same minute produced 429s for others. Check the journal for
+  the exact message before blaming local model config.
+- `openclaw doctor --lint` finding worth remembering: a configured model can be absent from the
+  provider's last successful server catalog (here `minimax/MiniMax-M2.7-Lightning`, still present
+  in the alias map + modelPolicy.allow). It is a stale *reference*, not an active model.
+- **Cron payload timeouts must exceed real run cost:** a healthy heartbeat of mine takes
+  167–454 s; with payload.timeoutSeconds=600 the 12-03 01:59 run died at exactly 600 s in phase
+  model-call-started. 600 s is a ceiling, not a budget — use 1200 s for agentTurn jobs.
+- **Cron `delivery.channel: "last"` has no route in an isolated cron session** →
+  "Discord recipient is required. Use channel:<id> for channels or user:<id> for DMs." Set an
+  explicit `--to channel:<id>` (and `--failure-alert-to`) or the announce *and* the failure
+  notification are silently dropped.
+- **Memory provenance: shell appends taint it.** Writing MEMORY.md / memory files with
+  `cat >>` through exec marks the write untrusted, and the file is then excluded from automatic
+  context ("memory provenance is untrusted" in doctor --lint) — you lose your own long-term memory
+  without noticing. Use the native file write/edit tools for tracked writes.
