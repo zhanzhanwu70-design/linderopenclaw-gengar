@@ -313,3 +313,29 @@
   `cat >>` through exec marks the write untrusted, and the file is then excluded from automatic
   context ("memory provenance is untrusted" in doctor --lint) — you lose your own long-term memory
   without noticing. Use the native file write/edit tools for tracked writes.
+- **A cron job's `payload.timeoutSeconds` must exceed the sum of its script's worst-case
+  sub-call timeouts (learned 2026-12-04):** my watchdog ran `openclaw channels status` with
+  `timeout=120` while the job ceiling was also 120 s, so one slow gateway made the job die with
+  `cron: job execution timed out` and it never reported. Capping each sub-call *well below* the
+  job ceiling (channels status 45 s, automations get/runs 30 s) turns a silent death into a
+  reported failure. Runtime went from >120 s (killed) to 3.9 s (ok, delivered).
+- **Provider `timeoutSeconds` is the real lever on cron wall-clock (2026-12-04):** at 300 s per
+  request × retries × fallback chain, one hung provider fetch can exceed any sane job timeout —
+  a 1200 s heartbeat died at exactly 1201212 ms. Lowering `models.providers.<p>.timeoutSeconds`
+  to 90 s fails fast enough to engage the fallback instead of burning the whole budget.
+- **Fallback chains regress silently — read them back from disk.** On 2026-12-04 the chain had
+  shrunk to a single entry `["openai/gpt-5.4-mini"]`; it is now
+  `["minimax-portal/MiniMax-M3","openai/gpt-5.4-mini"]`. Verify with
+  `agents.defaults.model.fallbacks` in `openclaw.json` rather than trusting what you set earlier.
+- **Node on this host returns IPv6 first for provider hosts (learned 2026-12-04):** default DNS
+  result order is `verbatim` and `api.openai.com` returns AAAA first. Measured IPv6 RTT ~3.3 s vs
+  IPv4 ~316 ms, and IPv6-only curl failed with `Resolving timed out after 20000 milliseconds`.
+  Fix is a systemd drop-in setting `NODE_OPTIONS=--dns-result-order=ipv4first` — note it only takes
+  effect after a gateway *process* restart, and `gateway(action=restart)` is owner-gated.
+- **Never trust a stale probe output file (2026-12-04):** a curl wrote to an existing `/tmp` file
+  and I read the *previous* run's body, concluding OpenAI had exhausted its credits when a fresh
+  request returned http=200. Always `rm` the probe file before writing to it.
+- **A gateway restart may be owner-gated (2026-12-04):** `gateway(action=restart)` returned
+  "gateway needs the owner's authority, and this turn was not started by the owner. Do not retry
+  gateway." When a fix needs a process restart, stage it (systemd drop-in / config) and report that
+  it lands on the next natural restart rather than forcing it.

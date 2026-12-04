@@ -1,0 +1,37 @@
+Heartbeat checklist (Gengar) — one bounded pass, then reply:
+
+1. Run `scripts/check_gengar_crons.sh` (exits 0 always; prints NO_REPLY when healthy). It already covers my automations, the Discord runtime layer, inbound-cliff detection, and the dreaming-job starvation signature. Report only what it prints.
+2. If it printed an alert: check it is not already known (see memory/YYYY-MM-DD.md + .state/watchdog-inbound-notice.json de-dup) and whether the runtime layer is really broken (`openclaw channels status`), then report once.
+3. Note but do not act on: dreaming job 36b493db timeoutSeconds — RESOLVED, see below. Do NOT edit the dreaming job's schedule/plugin unilaterally; it is Linder's call if it ever needs changing again.
+4. Keep the whole turn under ~2 minutes. Reply NO_REPLY when nothing needs attention.
+
+---
+PROVIDER TOPOLOGY (proved 2026-12-04 08:52, re-proved 14:22 — trust this over assumptions):
+- `minimax` = API-key credential (MINIMAX_API_KEY). `minimax-portal` = OAuth/Token Plan. SAME baseUrl https://api.minimax.io/anthropic/v1, DIFFERENT credentials.
+- The 429 "Token Plan usage limit reached (2056)" hits the PORTAL credential only. The API-key route never gets quota-blocked → it is the ONLY working escape hatch right now.
+- Verified live (HTTP 200 on the anthropic-messages route): minimax/MiniMax-M3, minimax/MiniMax-M2.7-highspeed, minimax/MiniMax-M2.7. Re-probed all three at 14:22 and again at 15:24 on 12-04 → still 200.
+- OpenAI IS DEAD: gpt-5.4-mini and gpt-5.5 both → 429 "You have no credits remaining" (insufficient_quota). NOTE: GET /v1/models returns 200 for both, so a models-list probe is NOT a valid liveness test — only probe /v1/chat/completions.
+- My job c29eca0f fallback chain is now ['minimax/MiniMax-M3','minimax/MiniMax-M2.7-highspeed','minimax/MiniMax-M2.7'] (all API-key-backed, all probed 200). Keep primary = minimax-portal/MiniMax-M3. Do NOT re-add openai/* to the chain while OpenAI is out of credits.
+- Fallback lesson: never put a model in the chain that you have not probed. A dead entry adds latency and hides the real error (stale chain on 12-04 wasted 4 attempts on 2 dead routes).
+
+TOOLING:
+- `openclaw automations get <id>` needs the FULL UUID, not the short prefix. `openclaw automations get c29eca0f` → "Automation not found" (misleading). Use the full id from `openclaw cron list`. Same for `openclaw automations runs <id>`.
+- `openclaw automations runs <id> --limit N` returns key `entries` (NOT `runs`); each entry has `status`, `summary`, `delivered`, `durationMs`, `runAtIso`. The skip reason is in `summary`.
+- The `automations` MCP tool is restricted to the CURRENT automation — `get`/`remove` on another job id returns "Automations tool is restricted to the current automation." Use the CLI for other jobs.
+- Cron store is now SQLite: /home/amr/.openclaw/state/openclaw.sqlite (43 jobs). The old /home/amr/.openclaw/cron/jobs.json file is gone; do not try to read it.
+- `openclaw models auth list` is blocked (needs exclusive offline state ownership) — don't retry it.
+- `openclaw agent --agent X --model Y` is REFUSED by policy ("would lose inter-session attribution"). Do not route agent turns through it. Probe provider liveness with direct HTTPS calls.
+- Provider liveness probe pattern: POST https://api.minimax.io/anthropic/v1/messages with x-api-key + anthropic-version:2023-06-01 (model MiniMax-M3, max_tokens 8). For OpenAI: POST https://api.openai.com/v1/chat/completions.
+
+KNOWN-BENIGN PATTERNS (do NOT report these as faults):
+- My job's `consecutiveSkipped` counter climbs during the day. This is EXPECTED: activeHours = 14:00–09:00 Asia/Taipei, so slots from 09:00 to 14:00 are skipped with summary "Outside this automation's active hours" (~25–45ms, delivered=false). Slots inside the window run normally (e.g. 08:22/08:52 took 244–284s and delivered). A skip burst between 09:00 and 14:00 is the window doing its job, NOT a failure.
+- `openclaw channels status` always shows Discord greninja as "disabled, stopped, disconnected" — that lane is intentionally disabled by the owner. Not an incident.
+- rowlet 58fe15dc 每日論文討論 shows error (7x) and the Keep-Alive trio 9d8b6001/02eb0989/880b5c17 intermittently error — same portal-quota cause, provider fault not per-agent bug. Record, don't act (not gengar-owned).
+
+DREAMING JOB 36b493db-deee-471d-a5a9-955d2455d067 (memory-core:memory-dreaming): RESOLVED. timeoutSeconds = 2400 IS set (verified via CLI 12-04 14:22 and again 15:24), schedule "25 4 * * *", enabled, model minimax-portal/MiniMax-M3, fallbacks ['minimax/MiniMax-M3','minimax-portal/MiniMax-M2.7'], next run ~12-05 04:25 (in ~13h). The earlier "no timeoutSeconds → starvation risk" note was STALE and has been cleared. Nothing to escalate.
+
+FULL UUIDs (use these with `openclaw automations get` — short prefixes falsely report "Automation not found"):
+- mine (heartbeat-gengar): c29eca0f-2c60-46e0-90fc-169706dcdca1
+- dreaming: 36b493db-deee-471d-a5a9-955d2455d067
+
+REV 5 (12-04 15:24) — nothing outstanding. Watchdog NO_REPLY; Discord 8 accounts connected (greninja known-disabled); my job fallbacks intact (primary minimax-portal/MiniMax-M3, timeoutSeconds 1200, schedule 22,52 * * * *); all three API-key models re-probed 200; run history shows only known-benign "Outside this automation's active hours" skips between 09:00-14:00, and in-window 14:22/14:52 runs delivered ok (14:52 took 11.4s).

@@ -52,7 +52,10 @@ DREAMING_STARVATION_MS = 20 * 60 * 1000
 def run_json(args):
     """Return (parsed_json, error_message)."""
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=90)
+        # 2026-12-04: was 90 s. Six sequential CLI calls could exceed the job
+        # budget under gateway contention. 30 s is plenty (normal latency ~0.6 s)
+        # and keeps the whole script inside its ceiling.
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=30)
     except Exception as exc:  # noqa: BLE001
         return None, f"exec failed: {exc}"
     if proc.returncode != 0:
@@ -139,7 +142,7 @@ def run_sqlite_script(script, db):
     """
     try:
         proc = subprocess.run(
-            ["python3", "-c", script, db], capture_output=True, text=True, timeout=60)
+            ["python3", "-c", script, db], capture_output=True, text=True, timeout=30)
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write("sqlite helper failed: %s\n" % exc)
         return None
@@ -332,8 +335,13 @@ def discord_runtime_state():
     "error:startup-not-ready, running, disconnected".
     """
     try:
+        # 2026-12-04: this call was capped at 120 s while the whole job budget was
+        # 120 s, so one slow gateway made the watchdog die with
+        # "cron: job execution timed out" and the run was never reported.
+        # Cap the sub-call well below the job ceiling and report "unknown"
+        # instead of letting it eat the entire budget.
         proc = subprocess.run(
-            ["openclaw", "channels", "status"], capture_output=True, text=True, timeout=120)
+            ["openclaw", "channels", "status"], capture_output=True, text=True, timeout=45)
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write("channels status failed: %s\n" % exc)
         return None

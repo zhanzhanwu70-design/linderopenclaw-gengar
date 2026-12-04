@@ -1,5 +1,5 @@
-=== heartbeat-gengar post-fix check @ 2026-12-03 05:09:20 ===
-POST-FIX RUN  ts=2026-12-03T04:56:54.895+08:00 status=ok duration=528s delivered=False deliveryStatus=not-delivered
+=== heartbeat-gengar post-fix check @ 2026-12-04 04:52:51 ===
+POST-FIX RUN  ts=2026-12-04T04:22:12.860+08:00 status=ok duration=13s delivered=False deliveryStatus=not-delivered
   delivery target: discord channel:1484513576482902158 (account gengar)
   delivery suppressed as silent (run returned no final text) - target resolved ok, nothing to send
 VERDICT: PASS - timeout 1200s respected, run completed, delivery path healthy

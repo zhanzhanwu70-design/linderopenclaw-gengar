@@ -1,0 +1,23 @@
+Heartbeat checklist (Gengar) — one bounded pass, then reply:
+
+1. Run `scripts/check_gengar_crons.sh` (exits 0 always; prints NO_REPLY when healthy). It already covers my automations, the Discord runtime layer, inbound-cliff detection, and the dreaming-job starvation signature. Report only what it prints.
+2. If it printed an alert: check it is not already known (see memory/YYYY-MM-DD.md + .state/watchdog-inbound-notice.json de-dup) and whether the runtime layer is really broken (`openclaw channels status`), then report once.
+3. Note but do not act on: dreaming job 36b493db has no timeoutSeconds → 03:00 starvation risk. Fix is Linder's call (plugin config or payload.timeoutSeconds). Do not edit the schedule/plugin unilaterally.
+4. Keep the whole turn under ~2 minutes. Reply NO_REPLY when nothing needs attention.
+
+---
+PROVIDER TOPOLOGY (proved 2026-12-04 08:52 — trust this over assumptions):
+- `minimax` = API-key credential (MINIMAX_API_KEY). `minimax-portal` = OAuth/Token Plan. SAME baseUrl https://api.minimax.io/anthropic/v1, DIFFERENT credentials.
+- The 429 "Token Plan usage limit reached (2056)" hits the PORTAL credential only. The API-key route never gets quota-blocked → it is the ONLY working escape hatch right now.
+- Verified live (HTTP 200 on the anthropic-messages route): minimax/MiniMax-M3, minimax/MiniMax-M2.7-highspeed, minimax/MiniMax-M2.7.
+- OpenAI IS DEAD: gpt-5.4-mini and gpt-5.5 both → 429 "You have no credits remaining" (insufficient_quota). NOTE: GET /v1/models returns 200 for both, so a models-list probe is NOT a valid liveness test — only probe /v1/chat/completions.
+- My job c29eca0f fallback chain is now ['minimax/MiniMax-M3','minimax/MiniMax-M2.7-highspeed','minimax/MiniMax-M2.7'] (all API-key-backed, all probed 200). Keep primary = minimax-portal/MiniMax-M3. Do NOT re-add openai/* to the chain while OpenAI is out of credits.
+- Fallback lesson: never put a model in the chain that you have not probed. A dead entry adds latency and hides the real error (stale chain on 12-04 wasted 4 attempts on 2 dead routes).
+
+TOOLING:
+- The cron job store is no longer a readable file (/home/amr/.openclaw/cron/jobs.json gone; no *jobs*.json under ~/.openclaw). Verify job edits with `openclaw automations get <id>` (gateway API), NOT the old disk path.
+- `openclaw models auth list` is blocked (needs exclusive offline state ownership) — don't retry it.
+- `openclaw agent --agent X --model Y` is REFUSED by policy ("would lose inter-session attribution"). Do not route agent turns through it. Probe provider liveness with direct HTTPS calls.
+- Provider liveness probe pattern: POST https://api.minimax.io/anthropic/v1/messages with x-api-key + anthropic-version:2023-06-01 (model MiniMax-M3, max_tokens 8). For OpenAI: POST https://api.openai.com/v1/chat/completions.
+
+CROSS-LANE OBSERVATIONS (record, don't act — not gengar-owned): rowlet 58fe15dc 每日論文討論 has a multi-day error streak; the Keep-Alive jobs 9d8b6001/02eb0989/880b5c17 intermittently error with the same portal-quota cause. These are provider faults, not per-agent bugs — one portal outage hits every agent at once.
