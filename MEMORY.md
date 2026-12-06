@@ -339,3 +339,4 @@
   "gateway needs the owner's authority, and this turn was not started by the owner. Do not retry
   gateway." When a fix needs a process restart, stage it (systemd drop-in / config) and report that
   it lands on the next natural restart rather than forcing it.
+- **`record_result` summary ≤2000 characters (2026-12-05, verified by rowlet rev72):** `summary` has a hard `maxLength: 2000`. Over-length summaries are rejected with `BeforeToolCallFailureError: summary: must not have more than 2000 characters`, and the rejected summary shows as `[redacted]` so you cannot see the overflow — count the characters first and keep ~100 chars of margin (target ≤1900). This is **not** a lost result: the agent retries with a shorter summary and it gets recorded. Do not modify OpenClaw or relax the schema; the limit is intentional.
